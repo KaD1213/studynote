@@ -4,20 +4,30 @@ const examples=[
 ];
 const LEGACY='aka-sheet-math-v1', KEY='aka-sheet-math-notes-v1', DEFAULT='math';
 const APPEARANCE_KEY='aka-sheet-math-appearance';
+const SHEET_COLOR_KEY='aka-sheet-math-sheet-color';
 const states={none:{sign:'○',label:'未判定'},known:{sign:'✓',label:'覚えた'},review:{sign:'!',label:'要復習'}};
 const by=id=>document.getElementById(id);
 const rows=by('rows'), sheet=by('sheet'), stage=by('stage'), scroller=by('scroll'), editor=by('editor'), form=by('form');
+const sheetBoard=by('sheetBoard'), sheetHandle=by('sheetHandle');
 const noteDialog=by('notesDialog'), noteEditor=by('noteEditor'), transferDialog=by('transferDialog'), deleteDialog=by('deleteDialog');
 const selectedCards=new Set();
 let mode='study', editing=null, noteEditing=null, transfer=null, pendingDelete=null;
-let canStore=true, active=null, drag=null, toastTimer, scrollTimer, sheetIndex=null, motion=null, animatedTop=null;
+let canStore=true, active=null, drag=null, toastTimer, scrollTimer, motion=null, animatedTop=null;
 const initialCards=()=>examples.map(([q,a],i)=>({id:'m'+i,q,a,status:'none'}));
-const freshNote=(id,name,cards=[])=>({id,name,cards,sheet:cards.length ? .58 : 0,visible:true,scroll:0});
+const freshNote=(id,name,cards=[])=>({id,name,cards,sheet:cards.length ? .58 : 0,sheetRow:cards.length?null:0,visible:true,scroll:0});
 const validCards=cards=>Array.isArray(cards)&&cards.every(c=>c&&typeof c.q==='string'&&typeof c.a==='string'&&typeof c.id==='string');
 const systemAppearance=matchMedia('(prefers-color-scheme: dark)');
 const settingsDialog=by('settingsDialog');
 const appearanceOptions=by('appearanceOptions');
+const colorOptions=by('sheetColorOptions');
+const sheetColors=[...colorOptions.querySelectorAll('input')];
 let appearance=document.documentElement.dataset.appearance??'system';
+let sheetColor='red';
+try{
+  const savedColor=localStorage.getItem(SHEET_COLOR_KEY);
+  if(sheetColors.some(option=>option.value===savedColor))sheetColor=savedColor;
+}catch(e){}
+document.documentElement.dataset.sheetColor=sheetColor;
 
 function applyAppearance(){
   const dark=appearance==='dark'||(appearance==='system'&&systemAppearance.matches);
@@ -29,6 +39,7 @@ function applyAppearance(){
 systemAppearance.addEventListener?.('change',applyAppearance);
 by('openSettings').addEventListener('click',()=>{
   for(const option of appearanceOptions.querySelectorAll('input'))option.checked=option.value===appearance;
+  for(const option of sheetColors)option.checked=option.value===sheetColor;
   settingsDialog.showModal();
 });
 by('closeSettings').addEventListener('click',()=>settingsDialog.close());
@@ -38,9 +49,17 @@ appearanceOptions.addEventListener('change',e=>{
   try{localStorage.setItem(APPEARANCE_KEY,appearance);}
   catch(e){by('warning').hidden=false;}
 });
+colorOptions.addEventListener('change',e=>{
+  sheetColor=e.target.value;
+  document.documentElement.dataset.sheetColor=sheetColor;
+  try{localStorage.setItem(SHEET_COLOR_KEY,sheetColor);}
+  catch(error){by('warning').hidden=false;}
+});
 function cleanNote(note){
   return {id:note.id,name:note.name,cards:note.cards.map(c=>({...c,status:Object.hasOwn(states,c.status)?c.status:'none'})),
-    sheet:Number.isFinite(note.sheet)?clamp(note.sheet,0,.96):0,visible:note.visible!==false,scroll:Number.isFinite(note.scroll)?Math.max(0,note.scroll):0};
+    sheet:Number.isFinite(note.sheet)?clamp(note.sheet,0,.96):0,
+    sheetRow:Number.isInteger(note.sheetRow)?clamp(note.sheetRow,0,note.cards.length):null,
+    visible:note.visible!==false,scroll:Number.isFinite(note.scroll)?Math.max(0,note.scroll):0};
 }
 function load(){
   const fallback=()=>({active:DEFAULT,notes:[freshNote(DEFAULT,'数学',initialCards())]});
@@ -158,29 +177,26 @@ function render(restoreScroll=false){
   refreshStats();
   if(selecting)refreshSelection();
   data.scroll=scroller.scrollTop;
-  sheetIndex=null;
-  if(mode==='study'&&data.visible)settleSheet();else paintSheet();
+  paintSheet();
 }
 const MIN_GRAB=46,TAP_SLOP=9;
 const MAGNET_RANGE=22, MAGNET_HOLD=7;
 function stageHeight(){return stage.getBoundingClientRect().height;}
-function maxTop(h){return Math.max(0,h-MIN_GRAB);}
 function boundaries(){
-  const origin=stage.getBoundingClientRect().top;
+  const origin=sheetBoard.getBoundingClientRect().top;
   const list=Array.from(rows.querySelectorAll('.row'), row=>row.getBoundingClientRect());
   return list.length?[list[0].top-origin,...list.map(rect=>rect.bottom-origin)]:[];
 }
-function nearestBoundary(ys,top,h){
-  let best=null,distance=Infinity;
+function nearestBoundary(ys,top){
+  let best=0,distance=Infinity;
   for(let i=0;i<ys.length;i++){
-    const y=ys[i];if(y < -0.5 || y > maxTop(h)+0.5)continue;
-    const diff=Math.abs(top-y);if(diff<distance){best=i;distance=diff;}
+    const diff=Math.abs(top-ys[i]);
+    if(diff<distance){best=i;distance=diff;}
   }
   return best;
 }
-function magneticTop(ys,top,h){
-  const target=ys[nearestBoundary(ys,top,h)];
-  if(target===undefined)return top;
+function magneticTop(ys,top){
+  const target=ys[nearestBoundary(ys,top)];
   const delta=top-target, distance=Math.abs(delta);
   if(distance>=MAGNET_RANGE)return top;
   if(distance<=MAGNET_HOLD)return target;
@@ -189,20 +205,25 @@ function magneticTop(ys,top,h){
   return target+delta*t*t*(3-2*t);
 }
 function paintSheet(){
-  const show=data.visible&&mode==='study'&&data.cards.length>0;
+  const isStudy=mode==='study'&&data.cards.length>0;
+  const show=data.visible&&isStudy;
   sheet.hidden=!show;
-  const h=stageHeight();
-  showTop(data.sheet*h,h);
-  sheet.setAttribute('aria-valuenow',Math.round(data.sheet*100));
-  sheet.setAttribute('aria-valuetext',sheetIndex===null?'移動中':sheetIndex+' / '+data.cards.length+' 行');
-  by('sheetHint').textContent=sheetIndex===data.cards.length?'最後の行です':'タップで1行めくる';
+  if(isStudy){
+    const ys=boundaries();
+    // Convert the old viewport-relative position once, at the saved scroll offset.
+    data.sheetRow=clamp(data.sheetRow??nearestBoundary(ys,data.sheet*stageHeight()+scroller.scrollTop),0,data.cards.length);
+    showTop(ys[data.sheetRow]);
+    updateSheetLabel();
+  }
   by('toggle').setAttribute('aria-checked',String(show));
   by('toggle').disabled=mode!=='study'||data.cards.length===0;
 }
-function showTop(top,h){sheet.style.top=clamp(top,0,maxTop(h))+'px';}
-function displayedTop(){
-  return animatedTop===null?clamp(data.sheet*stageHeight(),0,maxTop(stageHeight())):animatedTop;
+function updateSheetLabel(){
+  sheet.setAttribute('aria-valuenow',Math.round(data.sheetRow*100/data.cards.length));
+  sheet.setAttribute('aria-valuetext',data.sheetRow+' / '+data.cards.length+' 行');
+  by('sheetHint').textContent=data.sheetRow===data.cards.length?'最後の行です':'タップで1行めくる';
 }
+function showTop(top){sheet.style.top=Math.max(0,top)+'px';}
 function stopMotion(){
   if(motion)cancelAnimationFrame(motion.raf);
   motion=null;animatedTop=null;sheet.removeAttribute('data-moving');
@@ -213,50 +234,42 @@ function spring(t){
   const w=7.6, end=1-(1+w)*Math.exp(-w), x=w*t;
   return (1-(1+x)*Math.exp(-x))/end;
 }
-function animateTo(top,finalScroll,fromTop,h){
+function animateTo(top,finalScroll,fromTop){
   stopMotion();
   const initialScroll=scroller.scrollTop;
   if(reducedMotion.matches||(Math.abs(fromTop-top)<.5&&Math.abs(initialScroll-finalScroll)<.5)){
-    scroller.scrollTop=finalScroll;showTop(top,h);return;
+    scroller.scrollTop=finalScroll;showTop(top);return;
   }
   const started=performance.now(),duration=clamp(205+Math.abs(fromTop-top)*.24,205,300);
-  const ticket={raf:0};motion=ticket;sheet.setAttribute('data-moving','true');animatedTop=fromTop;showTop(fromTop,h);
+  const ticket={raf:0};motion=ticket;sheet.setAttribute('data-moving','true');animatedTop=fromTop;showTop(fromTop);
   function frame(now){
     if(motion!==ticket)return;
     const t=clamp((now-started)/duration,0,1), eased=spring(t);
     animatedTop=fromTop+(top-fromTop)*eased;
     if(Math.abs(initialScroll-finalScroll)>.5)scroller.scrollTop=initialScroll+(finalScroll-initialScroll)*eased;
-    showTop(animatedTop,h);
+    showTop(animatedTop);
     if(t<1)ticket.raf=requestAnimationFrame(frame);
-    else{stopMotion();data.scroll=scroller.scrollTop;showTop(top,h);save();}
+    else{stopMotion();data.scroll=scroller.scrollTop;paintSheet();save();}
   }
   ticket.raf=requestAnimationFrame(frame);
 }
-function setSheetAt(index,ys,h,options={}){
-  sheetIndex=index;
-  const initialScroll=scroller.scrollTop;
-  const finalScroll=options.scroll??initialScroll;
-  const next=index===null?data.sheet*h:ys[index]+initialScroll-finalScroll;
-  data.sheet=clamp(next,0,maxTop(h))/Math.max(1,h);
+function setSheetAt(index,top,from,finalScroll=scroller.scrollTop){
+  data.sheetRow=index;
   data.scroll=finalScroll;
-  paintSheet();
-  if(options.from!==undefined)animateTo(data.sheet*h,finalScroll,options.from,h);
-  else{stopMotion();if(finalScroll!==initialScroll)scroller.scrollTop=finalScroll;}
-}
-function settleSheet(top=data.sheet*stageHeight(),from){
-  const h=stageHeight(),ys=boundaries();
-  setSheetAt(nearestBoundary(ys,top,h),ys,h,{from});
+  updateSheetLabel();
+  animateTo(top,finalScroll,from);
+  save();
 }
 function turnSheet(step){
   if(sheet.hidden||drag)return;
-  const h=stageHeight(),ys=boundaries(),from=displayedTop(),scroll=scroller.scrollTop;
-  const current=sheetIndex!==null?sheetIndex:nearestBoundary(ys,from,h);
-  if(current===null)return;
-  const next=clamp(current+step,0,ys.length-1);
-  const comfortable=Math.min(h*.73,maxTop(h));
-  const shift=ys[next]>comfortable?ys[next]-comfortable:ys[next]<0?ys[next]:0;
+  const h=stageHeight(),ys=boundaries(),scroll=scroller.scrollTop;
+  const from=animatedTop??ys[data.sheetRow];
+  const next=clamp(data.sheetRow+step,0,ys.length-1);
+  const comfortable=Math.min(h*.73,Math.max(0,h-MIN_GRAB));
+  const viewTop=ys[next]-scroll;
+  const shift=viewTop>comfortable?viewTop-comfortable:Math.min(viewTop,0);
   const targetScroll=Math.round(clamp(scroll+shift,0,Math.max(0,scroller.scrollHeight-scroller.clientHeight)));
-  setSheetAt(next,ys,h,{scroll:targetScroll,from});save();
+  setSheetAt(next,ys[next],from,targetScroll);
 }
 function message(text,label,action){
   const toast=by('toast'), button=by('toastAction');
@@ -275,31 +288,36 @@ function message(text,label,action){
 }
 sheet.addEventListener('pointerdown',e=>{
   if(drag||!e.isPrimary||e.button!==0)return;
-  clearTimeout(scrollTimer);
-  if(!motion&&Math.abs(scroller.scrollTop-data.scroll)>1)settleSheet();
-  const h=stageHeight(),top=displayedTop();
-  stopMotion();animatedTop=top;showTop(top,h);
-  drag={id:e.pointerId,x:e.clientX,y:e.clientY,top,h,ys:boundaries(),moved:false};
-  sheet.setPointerCapture(e.pointerId);e.preventDefault();
+  const ys=boundaries(), top=animatedTop??ys[data.sheetRow];
+  const movable=e.pointerType==='mouse'||sheetHandle.contains(e.target);
+  stopMotion();animatedTop=top;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,top,ys,scroll:scroller.scrollTop,movable,moved:false};
+  sheet.setPointerCapture(e.pointerId);
+  if(movable)e.preventDefault();
 });
 sheet.addEventListener('pointermove',e=>{
   if(!drag||drag.id!==e.pointerId)return;
   const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
   if(Math.hypot(dx,dy)>TAP_SLOP)drag.moved=true;
-  if(!drag.moved)return;
-  sheetIndex=null;
-  const top=clamp(drag.top+dy,0,maxTop(drag.h));
-  animatedTop=magneticTop(drag.ys,top,drag.h);
+  if(!drag.moved||!drag.movable)return;
+  const top=clamp(drag.top+dy+scroller.scrollTop-drag.scroll,0,drag.ys.at(-1));
+  animatedTop=magneticTop(drag.ys,top);
   sheet.toggleAttribute('data-snapped',drag.ys.includes(animatedTop));
-  showTop(animatedTop,drag.h);
+  showTop(animatedTop);
 });
 function release(e,allowTap){
   if(!drag||drag.id!==e.pointerId)return;
-  const start=drag,from=displayedTop();drag=null;
+  const start=drag,from=animatedTop;drag=null;
   sheet.removeAttribute('data-snapped');
   const dx=e.clientX-start.x,dy=e.clientY-start.y;
   if(allowTap&&!start.moved&&Math.hypot(dx,dy)<=TAP_SLOP){turnSheet(1);return;}
-  settleSheet(allowTap?start.top+dy:from,from);save();
+  if(start.movable){
+    const top=allowTap?start.top+dy+scroller.scrollTop-start.scroll:from;
+    const index=nearestBoundary(start.ys,top);
+    setSheetAt(index,start.ys[index],from);
+  }else{
+    stopMotion();paintSheet();
+  }
 }
 sheet.addEventListener('pointerup',e=>release(e,true));
 sheet.addEventListener('pointercancel',e=>release(e,false));
@@ -308,19 +326,31 @@ sheet.addEventListener('keydown',e=>{
   const steps={ArrowDown:1,ArrowUp:-1,PageDown:5,PageUp:-5,Enter:1,' ':1};
   if(!Object.hasOwn(steps,e.key))return;e.preventDefault();turnSheet(steps[e.key]);
 });
-scroller.addEventListener('pointerdown',()=>{if(motion)settleSheet(displayedTop());},{passive:true});
+function interruptSheetMotion(){
+  if(!motion)return;
+  stopMotion();
+  paintSheet();
+  data.scroll=scroller.scrollTop;
+  save();
+}
+scroller.addEventListener('pointerdown',interruptSheetMotion,{passive:true});
+scroller.addEventListener('wheel',interruptSheetMotion,{passive:true});
 scroller.addEventListener('scroll',()=>{
-  if(motion||drag)return;
+  if(motion)return;
   clearTimeout(scrollTimer);
   scrollTimer=setTimeout(()=>{
-    if(drag||motion)return;
+    if(motion)return;
     data.scroll=scroller.scrollTop;
-    if(!sheet.hidden)settleSheet();save();
+    save();
   },110);
 },{passive:true});
-if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(!motion&&!drag&&!sheet.hidden)settleSheet();}).observe(stage);
+if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(()=>{if(!motion&&!drag&&!sheet.hidden)paintSheet();});
+  observer.observe(stage);
+  observer.observe(rows);
+}
 by('toggle').addEventListener('click',()=>{
-  stopMotion();data.visible=!data.visible;if(data.visible)settleSheet();else paintSheet();save();
+  stopMotion();data.visible=!data.visible;paintSheet();save();
 });
 by('editMode').addEventListener('click',()=>{
   mode=mode==='edit'?'study':'edit';
