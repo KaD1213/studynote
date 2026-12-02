@@ -13,8 +13,9 @@
   --blue-tint: #e8f2ff;
   --red: #a32d20;
   --danger: #c52630;
-  --sheet: #fa6648;
-  --sheet-grip: #752416a8;
+  --sheet: #ea573a;
+  --sheet-high: #ff8869;
+  --sheet-low: #be301d;
   --green: #24784c;
   --gold: #966000;
   --known-tint: #e5f5eb;
@@ -36,7 +37,9 @@
   --blue-tint: #1e354f;
   --red: #ffac96;
   --danger: #ff7880;
-  --sheet: #e9583e;
+  --sheet: #d84c34;
+  --sheet-high: #ee7259;
+  --sheet-low: #a82c21;
   --green: #8bddad;
   --gold: #ffd18b;
   --known-tint: #223e32;
@@ -180,22 +183,49 @@ h1 { margin: 0; font-size: clamp(1.65rem, 7vw, 2.2rem); letter-spacing: -.035em;
 .row[aria-checked="true"] .check-circle .icon { opacity: 1; }
 @keyframes check-in { from { opacity: 0; transform: scale(.65); } }
 
+@property --sheet-light-x {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 32%;
+}
 .sheet {
   position: absolute;
   bottom: 0;
   left: var(--split);
   right: 0;
   z-index: 2;
-  background: var(--sheet);
-  border-radius: 15px 15px 0 0;
+  /* The full rectangle is opaque, including the corners of the glass effect. */
+  background-color: var(--sheet);
+  background-image: linear-gradient(154deg, var(--sheet-high), var(--sheet) 33%, var(--sheet-low));
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
   cursor: ns-resize;
   min-height: 46px;
-  box-shadow: 0 -2px 12px #772b192e, inset 0 1px #fff4;
+  box-shadow: 0 -5px 18px #55180f29, inset 0 1px #8c211b75;
+  transition: --sheet-light-x .32s var(--ease);
 }
+.sheet[data-held] { cursor: grabbing; transition: none; }
+.sheet::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 17px 17px 0 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 55% 45px at var(--sheet-light-x, 32%) 0, #fff1d7a3, transparent),
+    radial-gradient(ellipse at 85% 105%, #ffc39940, transparent 54%),
+    linear-gradient(116deg, #ffebd42b, #ffe7d012 35%, transparent 56%);
+  box-shadow:
+    inset 0 1px #fff3dfdb,
+    inset 1px 0 #ffe0bd91,
+    inset -2px 0 #7c200d33,
+    inset 0 -2px #6c160c4d;
+  opacity: .75;
+  transition: opacity .25s var(--ease);
+}
+.sheet[data-held]::after { opacity: 1; }
 .sheet::before, dialog:not(.alert)::before {
   content: "";
   position: absolute;
@@ -207,9 +237,32 @@ h1 { margin: 0; font-size: clamp(1.65rem, 7vw, 2.2rem); letter-spacing: -.035em;
   border-radius: 5px;
   background: #68223e75;
 }
-.sheet::before { background: var(--sheet-grip); transition: background-color .14s, width .18s var(--spring); }
-.sheet[data-snapped]::before { width: 40px; background: #fff9; }
-.sheet-hint { position: absolute; left: 8px; right: 8px; bottom: 8px; text-align: center; color: #39120b; font-size: .8rem; font-weight: 750; pointer-events: none; }
+.sheet::before {
+  z-index: 1;
+  background: #6f2119ba;
+  box-shadow: 0 1px #ffe0c370;
+  transition: background-color .14s, width .18s var(--spring);
+}
+.sheet[data-snapped]::before { width: 40px; background: #fff5e8; }
+.sheet-hint {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 12px);
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: #4b170fc9;
+  box-shadow: inset 0 1px #ffdac34d;
+  color: #fff3eb;
+  text-align: center;
+  font-size: .8rem;
+  line-height: 1.25;
+  font-weight: 700;
+  pointer-events: none;
+}
 .foot {
   flex: none;
   position: relative;

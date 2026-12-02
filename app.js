@@ -273,13 +273,21 @@ function message(text,label,action){
   button.onclick=action?()=>{dismiss();action();}:null;
   toastTimer=setTimeout(dismiss,label==='取り消す'?12000:action?6500:2600);
 }
+function reflectTouch(clientX){
+  if(reducedMotion.matches)return;
+  const {left,width}=drag.sheetBounds;
+  const lightX=clamp((clientX-left)/Math.max(1,width),0,1)*100;
+  sheet.style.setProperty('--sheet-light-x',lightX.toFixed(1)+'%');
+}
 sheet.addEventListener('pointerdown',e=>{
   if(drag||!e.isPrimary||e.button!==0)return;
   clearTimeout(scrollTimer);
   if(!motion&&Math.abs(scroller.scrollTop-data.scroll)>1)settleSheet();
   const h=stageHeight(),top=displayedTop();
   stopMotion();animatedTop=top;showTop(top,h);
-  drag={id:e.pointerId,x:e.clientX,y:e.clientY,top,h,ys:boundaries(),moved:false};
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,top,h,ys:boundaries(),sheetBounds:sheet.getBoundingClientRect(),moved:false};
+  sheet.setAttribute('data-held','');
+  reflectTouch(e.clientX);
   sheet.setPointerCapture(e.pointerId);e.preventDefault();
 });
 sheet.addEventListener('pointermove',e=>{
@@ -287,6 +295,7 @@ sheet.addEventListener('pointermove',e=>{
   const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
   if(Math.hypot(dx,dy)>TAP_SLOP)drag.moved=true;
   if(!drag.moved)return;
+  reflectTouch(e.clientX);
   sheetIndex=null;
   const top=clamp(drag.top+dy,0,maxTop(drag.h));
   animatedTop=magneticTop(drag.ys,top,drag.h);
@@ -296,6 +305,8 @@ sheet.addEventListener('pointermove',e=>{
 function release(e,allowTap){
   if(!drag||drag.id!==e.pointerId)return;
   const start=drag,from=displayedTop();drag=null;
+  sheet.removeAttribute('data-held');
+  sheet.style.removeProperty('--sheet-light-x');
   sheet.removeAttribute('data-snapped');
   const dx=e.clientX-start.x,dy=e.clientY-start.y;
   if(allowTap&&!start.moved&&Math.hypot(dx,dy)<=TAP_SLOP){turnSheet(1);return;}
