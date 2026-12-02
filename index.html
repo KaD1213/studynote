@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" id="themeColor" content="#f2f2f7">
+  <title>赤シート暗記</title>
+  <script>
+    (() => {
+      let saved;
+      try { saved = localStorage.getItem('aka-sheet-math-appearance'); } catch {}
+      const appearance = saved === 'light' || saved === 'dark' ? saved : 'system';
+      const dark = appearance === 'dark' || (appearance === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.appearance = appearance;
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      if (dark) document.getElementById('themeColor').content = '#101014';
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css?v=5">
+  <script src="app.js?v=5" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="icon-note" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
+    <symbol id="icon-select" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+    <symbol id="icon-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h.01m4 0h.01m4 0h.01"/></symbol>
+    <symbol id="icon-move" viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8h18"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 6h16m-14 0 1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-5 4v7m4-7v7"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="icon-edit" viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l1-5L16 4a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L9 19Z"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="m10 3-.6 2.5-1.5.9-2.5-.8-2 3.5 1.9 1.7v2.4l-1.9 1.7 2 3.5 2.5-.8 1.5.9L10 21h4l.6-2.5 1.5-.9 2.5.8 2-3.5-1.9-1.7v-2.4l1.9-1.7-2-3.5-2.5.8-1.5-.9L14 3Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  </svg>
+  <main class="shell" id="shell" data-mode="study">
+    <header class="top">
+      <nav class="navbar" aria-label="ノートの操作">
+        <button type="button" id="openNotes" class="nav-button" aria-haspopup="dialog">
+          <svg class="icon" aria-hidden="true"><use href="#icon-back"/></svg>ノート
+        </button>
+        <div class="actions" id="normalActions">
+          <button type="button" id="editMode" class="nav-button" aria-pressed="false">編集</button>
+          <button type="button" id="selectMode" class="nav-button">
+            <svg class="icon" aria-hidden="true"><use href="#icon-select"/></svg>選択
+          </button>
+          <button type="button" id="openSettings" class="nav-button settings-button" aria-label="設定" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#icon-settings"/></svg>
+          </button>
+          <button type="button" id="add" class="icon-button" aria-label="カードを追加" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
+          </button>
+        </div>
+        <div class="selection-nav" id="selectionNav" hidden>
+          <button type="button" id="selectAll" class="nav-button">すべて選択</button>
+          <button type="button" id="doneSelecting" class="nav-button prominent">完了</button>
+        </div>
+      </nav>
+      <div class="heading">
+        <div class="title-group">
+          <p class="app-name">赤シート暗記</p>
+          <h1 id="activeNote">数学</h1>
+        </div>
+        <button type="button" id="toggle" class="switch-button" role="switch" aria-checked="true">
+          赤シート<span class="switch" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="track" role="progressbar" aria-label="覚えたカードの割合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progress"></span></div>
+    </header>
+    <div id="warning" class="error" role="alert" hidden>このブラウザでは保存できません。ページを閉じると変更が消える可能性があります。</div>
+    <div class="head" aria-hidden="true"><span>答え</span><span>問題</span></div>
+    <section class="stage" id="stage" aria-label="現在のノートの暗記表">
+      <div class="scroll" id="scroll"><div id="rows"></div></div>
+      <div class="sheet" id="sheet" role="slider" tabindex="0" aria-label="赤シート。タップまたは下キーで1行めくる" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55">
+        <span class="sheet-hint" id="sheetHint" aria-hidden="true">タップで1行めくる</span>
+      </div>
+    </section>
+    <footer class="foot">
+      <div class="toast" id="toast" hidden>
+        <span id="message" role="status"></span>
+        <button type="button" id="toastAction" class="nav-button prominent" hidden></button>
+      </div>
+      <div class="counts" id="counts"></div>
+      <div class="selection-bar" id="selectionBar" hidden>
+        <span id="selectedCount" class="selected-count" role="status"></span>
+        <div class="batch-actions">
+          <button class="tool-button" id="batchMove" type="button" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#icon-move"/></svg>移動
+          </button>
+          <button class="tool-button" id="batchCopy" type="button" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg>コピー
+          </button>
+          <button class="tool-button destructive" id="batchDelete" type="button" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg>削除
+          </button>
+        </div>
+      </div>
+    </footer>
+  </main>
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <div class="dialog-header">
+      <span></span><h2 id="settingsTitle">設定</h2>
+      <button type="button" id="closeSettings" class="nav-button prominent" autofocus>完了</button>
+    </div>
+    <fieldset id="appearanceOptions" class="appearance-options">
+      <legend>外観</legend>
+      <label class="appearance-option">システムに合わせる<input type="radio" name="appearance" value="system"></label>
+      <label class="appearance-option">ライト（ホワイト）<input type="radio" name="appearance" value="light"></label>
+      <label class="appearance-option">ダーク<input type="radio" name="appearance" value="dark"></label>
+    </fieldset>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <form id="form">
+      <div class="dialog-header">
+        <button type="button" class="nav-button" id="cancel">キャンセル</button>
+        <h2 id="editorTitle">カードを追加</h2>
+        <button type="submit" class="nav-button prominent">保存</button>
+      </div>
+      <label for="question">問題（右）</label>
+      <textarea id="question" required maxlength="300"></textarea>
+      <label for="answer">答え（左）</label>
+      <textarea id="answer" required maxlength="300"></textarea>
+      <p class="field-error" id="editorError" role="alert" hidden></p>
+      <button type="button" class="group-action destructive" id="remove">カードを削除</button>
+    </form>
+  </dialog>
+  <dialog id="notesDialog" aria-labelledby="notesTitle">
+    <div class="dialog-header">
+      <span></span><h2 id="notesTitle">ノート</h2>
+      <button type="button" id="closeNotes" class="nav-button prominent">完了</button>
+    </div>
+    <div id="noteList" class="note-list"></div>
+    <button type="button" id="newNote" class="group-action">
+      <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>新しいノート
+    </button>
+  </dialog>
+  <dialog id="noteEditor" aria-labelledby="noteEditorTitle">
+    <form id="noteForm">
+      <div class="dialog-header">
+        <button type="button" id="cancelNote" class="nav-button">キャンセル</button>
+        <h2 id="noteEditorTitle">新しいノート</h2>
+        <button type="submit" id="submitNote" class="nav-button prominent">作成</button>
+      </div>
+      <label for="noteName">ノート名</label>
+      <input type="text" id="noteName" required maxlength="32" autocomplete="off" autocapitalize="off">
+      <div class="suggestions" id="noteHints">
+        <button type="button">数学B</button><button type="button">化学</button><button type="button">物理</button>
+      </div>
+      <p class="field-error" id="noteError" role="alert" hidden></p>
+    </form>
+  </dialog>
+  <dialog id="transferDialog" aria-labelledby="transferTitle" aria-describedby="transferDetail">
+    <div class="dialog-header">
+      <button type="button" class="nav-button" id="cancelTransfer">キャンセル</button>
+      <h2 id="transferTitle">カードを移動</h2>
+      <button type="button" class="nav-button prominent" id="applyTransfer" disabled>移動</button>
+    </div>
+    <p class="dialog-detail" id="transferDetail"></p>
+    <div class="note-list" id="destinations" role="group" aria-label="行き先"></div>
+    <button type="button" id="newDestination" class="group-action">
+      <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>新しいノート
+    </button>
+  </dialog>
+  <dialog id="deleteDialog" class="alert" aria-labelledby="deleteTitle" aria-describedby="deleteDetail">
+    <h2 id="deleteTitle"></h2>
+    <p id="deleteDetail"></p>
+    <div class="alert-actions">
+      <button type="button" id="cancelDelete" class="nav-button" autofocus>キャンセル</button>
+      <button type="button" id="confirmDelete" class="nav-button destructive prominent">削除</button>
+    </div>
+  </dialog>
+</body>
+</html>
